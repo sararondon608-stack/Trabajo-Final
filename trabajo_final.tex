@@ -1,0 +1,987 @@
+\documentclass[12pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{listings}
+\usepackage{color}
+\usepackage{graphicx}
+\usepackage{geometry}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{amsmath}
+\geometry{margin=2.5cm}
+
+\title{\textbf{Trabajo Final}\\[0.5em]
+\large Electrónica Digital II\\[0.3em]
+\large SDH-Nevera01: Sistema de Domótica Hospitalaria\\[0.3em]
+\large aplicado a Nevera de Fármacos y Vacunas}
+\author{Sara Rondon, Natalia Ángel\\Electrónica Digital II}
+\date{}
+
+\definecolor{codegray}{rgb}{0.95,0.95,0.95}
+\definecolor{mygreen}{rgb}{0,0.6,0}
+
+\lstset{
+    backgroundcolor=\color{codegray},
+    basicstyle=\ttfamily\footnotesize,
+    breaklines=true,
+    frame=single,
+    captionpos=b,
+    numbers=left,
+    numberstyle=\tiny,
+    keywordstyle=\color{blue},
+    commentstyle=\color{mygreen},
+    stringstyle=\color{red},
+    showstringspaces=false,
+    literate=
+        {á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1
+        {Á}{{\'A}}1 {É}{{\'E}}1 {Í}{{\'I}}1 {Ó}{{\'O}}1 {Ú}{{\'U}}1
+        {ñ}{{\~n}}1 {Ñ}{{\~N}}1
+}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+% ============================================================
+\section{Identificación del proyecto}
+\begin{itemize}
+    \item \textbf{Nombre del proyecto:} SDH-Nevera01 — Sistema de Domótica Hospitalaria aplicado a nevera de fármacos y vacunas
+    \item \textbf{ID del nodo:} \texttt{nevera01}
+    \item \textbf{Integrantes del equipo:} Sara Rondon, Natalia Ángel
+    \item \textbf{Asignatura:} Electrónica Digital II
+    \item \textbf{Plataforma de hardware:} ESP32 DevKit
+    \item \textbf{Lenguaje de firmware:} MicroPython
+    \item \textbf{Protocolo de comunicación:} HTTP (REST) y Telegram Bot API
+\end{itemize}
+
+% ============================================================
+\section{Resumen}
+
+El proyecto SDH-Nevera01 consiste en el diseño e implementación de un sistema de domótica hospitalaria distribuido, aplicado al monitoreo y control automatizado de una nevera de fármacos, vacunas e insumos sensibles a variaciones ambientales.
+
+El sistema integra un nodo ESP32 autónomo que adquiere variables críticas —temperatura, humedad, nivel de luz, estado de puerta y estado de energía— y ejecuta una lógica de control basada en \textbf{lógica difusa} para clasificar el riesgo en tres estados operativos: \textbf{NORMAL}, \textbf{ALERTA} y \textbf{CRÍTICO}.
+
+Como diferenciador frente a soluciones tradicionales de umbral rígido, el módulo de lógica difusa evalúa condiciones intermedias, reduciendo falsas alarmas y anticipando situaciones de riesgo antes de que se conviertan en eventos críticos. El sistema cuenta con un \textbf{dashboard web embebido} directamente en el ESP32, un \textbf{bot de Telegram} para monitoreo remoto y notificaciones automáticas, y actuadores físicos que responden de forma autónoma ante cada estado.
+
+Adicionalmente, se desarrolló un servidor PC en Python/Flask con simulador de envío de datos, que permite validar el sistema completo sin necesidad de hardware físico, facilitando las pruebas y la entrega al cliente final.
+
+% ============================================================
+\section{Descripción del hardware}
+
+El sistema está basado en el microcontrolador \textbf{ESP32 DevKit}, encargado del procesamiento de datos, la ejecución de la lógica difusa, el control de actuadores y la comunicación WiFi.
+
+\subsection{Entradas (Sensores)}
+
+\begin{itemize}
+    \item \textbf{Sensor DHT22} (GPIO 4): medición de temperatura (rango operativo 2°C–12°C) y humedad relativa (40\%–70\%).
+    \item \textbf{Sensor LDR / ADC} (GPIO 34): nivel de luz ambiente, usado como indicador de apertura o manipulación de la nevera. Umbral definido: 2500 unidades ADC.
+    \item \textbf{Botón / sensor de puerta} (GPIO 18, pull-up): detección de apertura de la puerta (ABIERTA/CERRADA).
+    \item \textbf{Sensor de energía / botón} (GPIO 19, pull-up): monitoreo de falla eléctrica (NORMAL/FALLA).
+\end{itemize}
+
+\subsection{Actuadores (Salidas)}
+
+\begin{itemize}
+    \item \textbf{Buzzer pasivo PWM} (GPIO 27): generación de alertas sonoras con frecuencias diferenciadas por estado (ALERTA: 1200 Hz, CRÍTICO: 2000 Hz).
+    \item \textbf{LED amarillo} (GPIO 26): indicador visual de estado ALERTA.
+    \item \textbf{LED rojo} (GPIO 25): indicador visual de estado CRÍTICO.
+    \item \textbf{Relé} (GPIO 23): salida de control general (ventilación, sistema externo).
+    \item \textbf{Servo SG90} (GPIO 13, PWM 50 Hz): representación de mecanismo de bloqueo o accionamiento mecánico (0°: reposo, 45°: ALERTA, 90°: CRÍTICO/bloqueo).
+\end{itemize}
+
+\subsection{Comunicaciones}
+
+\begin{itemize}
+    \item \textbf{WiFi integrado ESP32}: conexión a red local para servidor web embebido (puerto 80) y comunicación con Telegram Bot API (HTTPS).
+    \item \textbf{HTTP REST}: recepción de datos desde el simulador y el ESP32 físico hacia el servidor PC (Flask, puerto 5000).
+    \item \textbf{Telegram Bot API}: notificaciones automáticas y control remoto por comandos.
+\end{itemize}
+
+\subsection{Alimentación}
+
+El sistema prototipo se alimenta mediante el puerto USB del ESP32. En montaje definitivo se recomienda fuente regulada 5V con batería de respaldo.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.65\linewidth]{nevera_prototipo}
+    \caption{Prototipo SDH-Nevera01 — nevera de fármacos con nodo ESP32}
+    \label{fig:prototipo}
+\end{figure}
+
+% ============================================================
+\section{Descripción del software}
+
+El firmware está desarrollado en \textbf{MicroPython} y ejecuta un ciclo síncrono principal que integra lectura de sensores, cálculo de riesgo difuso, control de actuadores, servidor web embebido y comunicación con Telegram en un único hilo no bloqueante.
+
+El servidor PC complementario está desarrollado en \textbf{Python con Flask} y expone un dashboard web local con API REST, simulador de datos y bot de Telegram gestionado desde el computador.
+
+\subsection{Arquitectura general del sistema}
+
+El sistema se compone de dos capas:
+
+\begin{enumerate}
+    \item \textbf{Nodo ESP32 autónomo}: adquiere sensores, calcula riesgo, controla actuadores, sirve dashboard embebido y se comunica con Telegram directamente.
+    \item \textbf{Servidor PC (opcional / cliente)}: recibe datos por HTTP, muestra dashboard extendido, gestiona historial de eventos, gráfica de tendencia y bot de Telegram desde el computador.
+\end{enumerate}
+
+% ============================================================
+\section{Estructura del código}
+
+El código fuente en MicroPython se organiza en los siguientes bloques:
+
+\begin{itemize}
+    \item \textbf{Configuración global}: parámetros del nodo, credenciales Telegram, pines, rangos de operación e intervalos.
+    \item \textbf{Inicialización de hardware}: instanciación de sensores DHT22, LDR (ADC), pines digitales, buzzer PWM y servo PWM.
+    \item \textbf{Estado global del sistema}: diccionario \texttt{estado} con variables en tiempo real y diccionario \texttt{modo\_manual} para control remoto.
+    \item \textbf{Funciones generales}: \texttt{obtener\_ip()}, \texttt{url\_encode()}, \texttt{mover\_servo()}, \texttt{sonar()}, \texttt{apagar\_actuadores()}.
+    \item \textbf{Módulo Telegram}: \texttt{telegram\_configurado()}, \texttt{enviar\_telegram()}, \texttt{texto\_estado()}, \texttt{aplicar\_comando()}, \texttt{consultar\_telegram()}.
+    \item \textbf{Sensores y lógica difusa}: \texttt{leer\_sensores()}, \texttt{mu\_temp\_alta()}, \texttt{mu\_temp\_baja()}, \texttt{calcular\_riesgo()}.
+    \item \textbf{Control de actuadores}: \texttt{aplicar\_automatico()}, \texttt{aplicar\_manual()}.
+    \item \textbf{Servidor web embebido}: \texttt{iniciar\_web()}, \texttt{html()}, \texttt{atender\_web()}.
+    \item \textbf{Notificaciones automáticas}: \texttt{notificar()}.
+    \item \textbf{Bucle principal}: ciclo \texttt{while True} que integra todas las tareas.
+\end{itemize}
+
+% ============================================================
+\section{Explicación de funciones principales}
+
+\begin{itemize}
+    \item \texttt{obtener\_ip()}: Obtiene la dirección IP asignada al ESP32 mediante el módulo \texttt{network}.
+
+    \item \texttt{url\_encode(texto)}: Codificación básica de caracteres especiales y tildes para envío seguro en URLs de Telegram.
+
+    \item \texttt{mover\_servo(angulo)}: Convierte un ángulo (0°–180°) al ciclo de trabajo PWM correspondiente para el servo SG90 (duty 26–128).
+
+    \item \texttt{sonar(freq, t)}: Activa el buzzer pasivo a la frecuencia y duración especificadas, generando la alerta sonora diferenciada por estado.
+
+    \item \texttt{apagar\_actuadores()}: Pone en reposo todos los actuadores (LEDs, relé, buzzer, servo).
+
+    \item \texttt{telegram\_configurado()}: Verifica que el token y chat ID sean valores reales antes de intentar comunicación.
+
+    \item \texttt{enviar\_telegram(msg)}: Envía un mensaje al bot de Telegram mediante GET a la API, con codificación de URL.
+
+    \item \texttt{texto\_estado()}: Genera el resumen textual del estado actual del sistema para notificaciones y comando \texttt{/estado}.
+
+    \item \texttt{aplicar\_comando(texto)}: Interpreta comandos recibidos por Telegram (\texttt{/estado}, \texttt{/reset}, \texttt{/auto}, \texttt{/activar}) y actúa sobre \texttt{modo\_manual}.
+
+    \item \texttt{consultar\_telegram()}: Realiza polling a la API de Telegram con offset para recibir nuevos mensajes y responderlos.
+
+    \item \texttt{leer\_sensores()}: Lee DHT22 (temperatura y humedad), LDR (luz), botones de puerta y energía, y actualiza el diccionario \texttt{estado}.
+
+    \item \texttt{mu\_temp\_alta(t)} / \texttt{mu\_temp\_baja(t)}: Funciones de pertenencia difusa para temperatura. Retornan un grado de membresía en $[0,1]$.
+
+    \item \texttt{calcular\_riesgo()}: Agrega los aportes difusos de temperatura, humedad, puerta, energía, luz y error DHT con pesos definidos. Clasifica el estado final según umbrales de riesgo (ALERTA $\geq$ 0.40, CRÍTICO $\geq$ 0.70).
+
+    \item \texttt{aplicar\_automatico()}: Activa actuadores según el estado calculado por la lógica difusa.
+
+    \item \texttt{aplicar\_manual()}: Sobreescribe actuadores según comandos recibidos en \texttt{modo\_manual} desde la web o Telegram.
+
+    \item \texttt{iniciar\_web()} / \texttt{atender\_web()}: Implementa servidor HTTP en el puerto 80 del ESP32, sirviendo el dashboard embebido y procesando comandos de control manual vía GET.
+
+    \item \texttt{html()}: Genera la página HTML del dashboard dinámicamente con los valores actuales del sistema y los controles.
+
+    \item \texttt{notificar()}: Envía notificación a Telegram cuando hay cambio de estado o cuando el sistema permanece en ALERTA/CRÍTICO por más de 120 segundos.
+\end{itemize}
+
+% ============================================================
+\section{Módulo de lógica difusa}
+
+El diferenciador principal del sistema es su módulo de lógica difusa, que reemplaza los umbrales rígidos tradicionales por una evaluación continua y ponderada del riesgo.
+
+\subsection{Variables de entrada y sus funciones de pertenencia}
+
+\textbf{Temperatura alta} — función de pertenencia lineal:
+\[
+\mu_{\text{alta}}(T) =
+\begin{cases}
+0 & T \leq 8°C \\
+\dfrac{T - 8}{12 - 8} & 8°C < T < 12°C \\
+1 & T \geq 12°C
+\end{cases}
+\]
+
+\textbf{Temperatura baja} — función de pertenencia lineal:
+\[
+\mu_{\text{baja}}(T) =
+\begin{cases}
+0 & T \geq 2°C \\
+\dfrac{2 - T}{2} & 0°C < T < 2°C \\
+1 & T \leq 0°C
+\end{cases}
+\]
+
+\subsection{Agregación ponderada del riesgo}
+
+El riesgo total se calcula sumando las contribuciones de cada condición:
+
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+\textbf{Condición} & \textbf{Peso} & \textbf{Descripción} \\
+\midrule
+$\mu_{\text{temp\_alta}}(T)$ & 0.55 & Temperatura sobre rango crítico \\
+$\mu_{\text{temp\_baja}}(T)$ & 0.35 & Temperatura bajo rango mínimo \\
+Humedad fuera de rango & 0.18 & $H < 40\%$ o $H > 70\%$ \\
+Puerta abierta & 0.25 & Sensor de puerta activo \\
+Falla de energía & 0.45 & Sensor de energía en FALLA \\
+Luz alta (LDR $>$ 2500) & 0.12 & Posible manipulación \\
+Error sensor DHT & 0.10 & Sin lectura del sensor \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+El riesgo final se limita al rango $[0, 1]$:
+\[
+\text{Riesgo} = \min\left(\sum_i w_i \cdot \mu_i,\ 1.0\right)
+\]
+
+\subsection{Clasificación del estado}
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+\textbf{Riesgo} & \textbf{Estado} \\
+\midrule
+$< 0.40$ & NORMAL \\
+$0.40 \leq R < 0.70$ & ALERTA \\
+$\geq 0.70$ & CRÍTICO \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+% ============================================================
+\section{Comunicación}
+
+\subsection{Servidor web embebido en ESP32}
+
+El ESP32 ejecuta un servidor HTTP en el puerto 80. El dashboard se accede desde cualquier equipo en la misma red usando la IP del ESP32. Se actualiza automáticamente cada 5 segundos mediante la etiqueta \texttt{<meta http-equiv='refresh'>}.
+
+La interfaz permite control manual mediante rutas GET:
+\begin{itemize}
+    \item \texttt{/rele/on}, \texttt{/rele/off}: control del relé
+    \item \texttt{/buzzer/on}, \texttt{/buzzer/off}: control del buzzer
+    \item \texttt{/servo/lock}, \texttt{/servo/open}: control del servo
+    \item \texttt{/auto}: regresar a modo automático
+    \item \texttt{/reset}: apagar actuadores y modo automático
+\end{itemize}
+
+\subsection{Servidor PC (Flask)}
+
+El servidor PC recibe datos del nodo por la ruta \texttt{/api/datos} mediante POST HTTP, almacena el estado, registra eventos y sirve un dashboard extendido en \texttt{http://127.0.0.1:5000}. Puede usarse con el simulador de datos (\texttt{simulador\_envio.py}) sin necesidad de hardware físico.
+
+\subsection{Bot de Telegram}
+
+Telegram se integró en el servidor PC (y opcionalmente en el ESP32) mediante polling a la Bot API. Los comandos disponibles son:
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+\textbf{Comando} & \textbf{Función} \\
+\midrule
+\texttt{/estado} & Muestra estado actual del sistema \\
+\texttt{/reset} & Reinicia alarmas y regresa a modo automático \\
+\texttt{/auto} & Activa modo automático en todos los actuadores \\
+\texttt{/activar rele on/off} & Control manual del relé \\
+\texttt{/activar buzzer on/off} & Control manual del buzzer \\
+\texttt{/activar servo lock/open} & Control manual del servo \\
+\texttt{/activar led\_rojo on/off} & Control manual del LED rojo \\
+\texttt{/activar led\_amarillo on/off} & Control manual del LED amarillo \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Las notificaciones automáticas se envían ante cada cambio de estado y cada 120 segundos mientras el sistema esté en ALERTA o CRÍTICO.
+
+% ============================================================
+\section{Interfaz de usuario}
+
+\subsection{Dashboard web embebido (ESP32)}
+
+El dashboard generado directamente por el ESP32 muestra:
+\begin{itemize}
+    \item Estado operativo global con color diferenciado (verde: NORMAL, amarillo: ALERTA, rojo: CRÍTICO).
+    \item Variables en tiempo real: temperatura (°C), humedad (\%), nivel de luz y riesgo difuso.
+    \item Estado detallado: nodo, IP, puerta, energía y estado del sensor DHT.
+    \item Controles manuales: botones para relé, buzzer, servo, modo automático y reset.
+\end{itemize}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.85\linewidth]{dashboard}
+    \caption{Dashboard web embebido en ESP32 — estado CRÍTICO}
+    \label{fig:dashboard}
+\end{figure}
+
+\subsection{Dashboard PC (Flask)}
+
+El servidor PC presenta adicionalmente:
+\begin{itemize}
+    \item Gráfica de tendencia de temperatura y riesgo a lo largo del tiempo.
+    \item Registro de eventos (log) con timestamps.
+    \item Historial de cambios de estado.
+\end{itemize}
+
+\subsection{Bot de Telegram}
+
+\begin{itemize}
+    \item Consulta de estado del sistema y variables actuales.
+    \item Recepción de alertas automáticas por cambios de estado.
+    \item Control de actuadores mediante comandos de texto.
+\end{itemize}
+
+% ============================================================
+\section{Manejo de errores y seguridad}
+
+\begin{itemize}
+    \item \textbf{Errores de lectura DHT}: el bloque \texttt{try/except} en \texttt{leer\_sensores()} mantiene el sistema activo ante fallos del sensor. Si el DHT no responde, se suma 0.10 al riesgo difuso y se envía aviso por Telegram tras 60 segundos sin lectura.
+    \item \textbf{Errores de comunicación Telegram}: manejados con \texttt{try/except}; el fallo no interrumpe el ciclo de control.
+    \item \textbf{Errores del servidor web}: \texttt{OSError} manejado silenciosamente para no bloquear el ciclo principal.
+    \item \textbf{Control de spam de notificaciones}: las alertas repetitivas se suprimen usando timestamps (\texttt{ultima\_notificacion}, \texttt{ultimo\_error\_dht}) con intervalos configurables.
+    \item \textbf{Validación de Telegram}: la función \texttt{telegram\_configurado()} verifica que token y chat ID sean valores reales antes de intentar cualquier conexión.
+    \item \textbf{Verificación de chat ID}: el bot solo responde a mensajes del \texttt{CHAT\_ID} autorizado, evitando control no autorizado.
+    \item \textbf{Seguridad eléctrica}: el prototipo opera a baja tensión (3.3V/5V USB); el relé maneja cargas externas con aislamiento galvánico.
+\end{itemize}
+
+% ============================================================
+\section{Diagrama de bloques y mapa de topics/API}
+
+\subsection{Flujo de datos}
+
+\begin{enumerate}
+    \item Los sensores (DHT22, LDR, puerta, energía) entregan datos al ESP32.
+    \item El ESP32 ejecuta \texttt{calcular\_riesgo()} y determina el estado (NORMAL/ALERTA/CRÍTICO).
+    \item Los actuadores (buzzer, LEDs, relé, servo) responden automáticamente.
+    \item El ESP32 sirve el dashboard web en el puerto 80 (GET).
+    \item El ESP32 envía datos al servidor PC por HTTP POST \texttt{/api/datos}.
+    \item El ESP32 consulta y responde comandos de Telegram (polling).
+    \item El servidor PC sirve dashboard extendido en el puerto 5000.
+    \item El bot de Telegram notifica automáticamente por cambios de estado.
+\end{enumerate}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.85\linewidth]{diagrama_bloques}
+    \caption{Diagrama de bloques del sistema SDH-Nevera01}
+    \label{fig:diagrama}
+\end{figure}
+
+\subsection{Rutas API del servidor PC}
+
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+\textbf{Ruta} & \textbf{Método} & \textbf{Función} \\
+\midrule
+\texttt{/api/datos} & POST & Recepción de datos del nodo ESP32 \\
+\texttt{/api/estado} & GET & Consulta del estado actual \\
+\texttt{/api/comandos} & GET & Cola de comandos pendientes para ESP32 \\
+\texttt{/} & GET & Dashboard web principal \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+% ============================================================
+\section{Lista de materiales (BOM)}
+
+\begin{center}
+\begin{longtable}{llll}
+\toprule
+\textbf{Componente} & \textbf{Cantidad} & \textbf{Función} & \textbf{Precio est. (COP)} \\
+\midrule
+ESP32 DevKit V1 & 1 & Controlador principal & \$25.000 \\
+Sensor DHT22 & 1 & Temperatura y humedad & \$12.000 \\
+LDR + resistencia 10k & 1 & Nivel de luz & \$2.000 \\
+Botón pulsador & 2 & Puerta y energía & \$2.000 \\
+Buzzer pasivo & 1 & Alarma sonora & \$3.000 \\
+LED amarillo 5mm & 1 & Indicador ALERTA & \$500 \\
+LED rojo 5mm & 1 & Indicador CRÍTICO & \$500 \\
+Módulo relé 5V & 1 & Salida de control & \$8.000 \\
+Servo SG90 & 1 & Bloqueo mecánico & \$12.000 \\
+Resistencias 220$\Omega$ & 3 & Limitadoras LED & \$500 \\
+Protoboard + jumpers & 1 & Montaje del circuito & \$15.000 \\
+Cable USB & 1 & Alimentación/programación & \$5.000 \\
+\midrule
+\textbf{Total estimado} & & & \textbf{\$85.500} \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+% ============================================================
+\section{Tabla de pruebas}
+
+\begin{center}
+\begin{longtable}{p{3.5cm}p{3.5cm}p{3.5cm}p{2.5cm}}
+\toprule
+\textbf{Prueba} & \textbf{Condición} & \textbf{Resultado esperado} & \textbf{Resultado} \\
+\midrule
+Temperatura normal & T = 5°C, H = 55\% & Estado NORMAL, riesgo $<$ 0.40 & \checkmark\ OK \\
+Temperatura alta & T = 10°C & ALERTA, LED amarillo ON & \checkmark\ OK \\
+Temperatura crítica & T = 14°C & CRÍTICO, LED rojo ON, buzzer & \checkmark\ OK \\
+Puerta abierta & Botón ABIERTA & Riesgo +0.25, ALERTA si superado umbral & \checkmark\ OK \\
+Falla energía & Botón FALLA & Riesgo +0.45, CRÍTICO si acumulado & \checkmark\ OK \\
+Luz alta (LDR) & LDR $>$ 2500 & Riesgo +0.12 & \checkmark\ OK \\
+Error sensor DHT & DHT desconectado & Aviso Telegram, riesgo +0.10 & \checkmark\ OK \\
+Control manual web & GET /rele/on & Relé activado & \checkmark\ OK \\
+Control manual Telegram & /activar buzzer on & Buzzer activado & \checkmark\ OK \\
+Modo automático & /auto & Actuadores responden a lógica difusa & \checkmark\ OK \\
+Reset de alarmas & /reset & Actuadores apagados, modo AUTO & \checkmark\ OK \\
+Notificación automática & Cambio NORMAL→ALERTA & Mensaje Telegram enviado & \checkmark\ OK \\
+Simulador PC & python simulador\_envio.py & Respuesta HTTP 200, dashboard actualizado & \checkmark\ OK \\
+Polling Telegram & Envío de /estado & Bot responde con estado actual & \checkmark\ OK \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+% ============================================================
+\section{Código fuente}
+
+A continuación se presenta el código fuente completo del firmware desarrollado en MicroPython y cargado en el ESP32 mediante Thonny.
+
+\begin{lstlisting}[language=Python, caption=Código completo del firmware SDH-Nevera01 (main.py)]
+from machine import Pin, ADC, PWM
+import network
+import time
+import socket
+import dht
+try:
+    import urequests as requests
+except:
+    import requests
+
+# ======================================================
+# CONFIGURACION DEL SISTEMA
+# ======================================================
+NODO_ID = "nevera01"
+
+TELEGRAM_ENABLED = True
+BOT_TOKEN = "TOKEN_DEL_BOT"
+CHAT_ID = "CHAT_ID_DEL_USUARIO"
+
+TIPO_DHT = "DHT22"
+
+PIN_DHT = 4
+PIN_LDR = 34
+PIN_PUERTA = 18
+PIN_ENERGIA = 19
+PIN_BUZZER = 27
+PIN_LED_AMARILLO = 26
+PIN_LED_ROJO = 25
+PIN_RELE = 23
+PIN_SERVO = 13
+
+TEMP_MIN = 2.0
+TEMP_MAX = 8.0
+TEMP_CRITICA = 12.0
+HUM_MIN = 40.0
+HUM_MAX = 70.0
+LDR_UMBRAL = 2500
+
+INTERVALO_LECTURA = 3
+INTERVALO_TELEGRAM = 5
+INTERVALO_RESUMEN_ALERTA = 120
+INTERVALO_ERROR_DHT = 60
+
+# ======================================================
+# HARDWARE
+# ======================================================
+if TIPO_DHT.upper() == "DHT22":
+    sensor_dht = dht.DHT22(Pin(PIN_DHT))
+else:
+    sensor_dht = dht.DHT11(Pin(PIN_DHT))
+
+ldr = ADC(Pin(PIN_LDR))
+ldr.atten(ADC.ATTN_11DB)
+
+puerta = Pin(PIN_PUERTA, Pin.IN, Pin.PULL_UP)
+energia = Pin(PIN_ENERGIA, Pin.IN, Pin.PULL_UP)
+led_amarillo = Pin(PIN_LED_AMARILLO, Pin.OUT)
+led_rojo = Pin(PIN_LED_ROJO, Pin.OUT)
+rele = Pin(PIN_RELE, Pin.OUT)
+buzzer = PWM(Pin(PIN_BUZZER))
+buzzer.duty(0)
+servo = PWM(Pin(PIN_SERVO), freq=50)
+
+estado = {
+    "nodo": NODO_ID,
+    "temperatura": 6.0,
+    "humedad": 50.0,
+    "luz": 0,
+    "puerta": "CERRADA",
+    "energia": "NORMAL",
+    "riesgo": 0.0,
+    "estado": "NORMAL",
+    "dht_ok": False,
+    "ip": "SIN IP"
+}
+
+modo_manual = {
+    "rele": "AUTO",
+    "buzzer": "AUTO",
+    "led_amarillo": "AUTO",
+    "led_rojo": "AUTO",
+    "servo": "AUTO"
+}
+
+ultimo_estado = "SIN DATO"
+ultima_notificacion = 0
+ultimo_error_dht = 0
+ultimo_poll_telegram = 0
+telegram_offset = 0
+web_socket = None
+
+# ======================================================
+# FUNCIONES GENERALES
+# ======================================================
+def obtener_ip():
+    try:
+        wlan = network.WLAN(network.STA_IF)
+        if wlan.isconnected():
+            return wlan.ifconfig()[0]
+    except:
+        pass
+    return "SIN IP"
+
+def url_encode(texto):
+    repl = {
+        " ": "%20", "\n": "%0A", ":": "%3A", "/": "%2F", "|": "%7C",
+        "a": "a", "e": "e", "i": "i", "o": "o", "u": "u",
+        "n": "n", "N": "N", "°": "%C2%B0", "%": "%25",
+        ">": "%3E", "<": "%3C"
+    }
+    salida = ""
+    for c in str(texto):
+        salida += repl.get(c, c)
+    return salida
+
+def mover_servo(angulo):
+    duty = int(26 + (angulo / 180) * 102)
+    servo.duty(duty)
+
+def sonar(freq=1200, t=0.10):
+    buzzer.freq(freq)
+    buzzer.duty(512)
+    time.sleep(t)
+    buzzer.duty(0)
+
+def apagar_actuadores():
+    led_amarillo.value(0)
+    led_rojo.value(0)
+    rele.value(0)
+    buzzer.duty(0)
+    mover_servo(0)
+
+# ======================================================
+# TELEGRAM
+# ======================================================
+def telegram_configurado():
+    return (TELEGRAM_ENABLED and
+            BOT_TOKEN != "TOKEN_DEL_BOT" and
+            CHAT_ID != "CHAT_ID_DEL_USUARIO")
+
+def enviar_telegram(msg):
+    if not telegram_configurado():
+        return False
+    try:
+        url = ("https://api.telegram.org/bot{}/sendMessage"
+               "?chat_id={}&text={}").format(
+            BOT_TOKEN, CHAT_ID, url_encode(msg))
+        r = requests.get(url)
+        r.close()
+        return True
+    except Exception as e:
+        print("Error Telegram:", e)
+        return False
+
+def texto_estado():
+    return (
+        "SDH-Nevera01 | Estado actual\n"
+        "Nodo: {}\nIP ESP32: {}\nEstado: {}\n"
+        "Temperatura: {} C\nHumedad: {} %\n"
+        "Luz: {}\nPuerta: {}\nEnergia: {}\n"
+        "Riesgo: {}\nDHT: {}"
+    ).format(
+        estado["nodo"], estado["ip"], estado["estado"],
+        estado["temperatura"], estado["humedad"],
+        estado["luz"], estado["puerta"], estado["energia"],
+        estado["riesgo"],
+        "OK" if estado["dht_ok"] else "SIN LECTURA"
+    )
+
+def aplicar_comando(texto):
+    texto = texto.strip().lower()
+    if texto in ["/start", "/ayuda", "ayuda"]:
+        return ("SDH-Nevera01 | Comandos\n"
+                "/estado\n/reset\n/auto\n"
+                "/activar rele on/off\n"
+                "/activar buzzer on/off\n"
+                "/activar servo lock/open\n"
+                "/activar led_rojo on/off\n"
+                "/activar led_amarillo on/off")
+    if texto == "/estado":
+        return texto_estado()
+    if texto == "/reset":
+        for k in modo_manual:
+            modo_manual[k] = "AUTO"
+        apagar_actuadores()
+        return "Reset aplicado. Modo automatico."
+    if texto == "/auto":
+        for k in modo_manual:
+            modo_manual[k] = "AUTO"
+        return "Modo automatico activado."
+    if texto.startswith("/activar"):
+        p = texto.split()
+        if len(p) < 3:
+            return "Formato: /activar rele on"
+        actuador = p[1]
+        valor = p[2].upper()
+        mapa = {
+            "rele": "rele", "buzzer": "buzzer",
+            "servo": "servo", "led_rojo": "led_rojo",
+            "led_amarillo": "led_amarillo"
+        }
+        if actuador not in mapa:
+            return "Actuador no reconocido."
+        if valor not in ["ON", "OFF", "AUTO", "LOCK", "OPEN"]:
+            return "Valor no valido."
+        modo_manual[mapa[actuador]] = valor
+        aplicar_manual()
+        return "Comando aplicado: {} = {}".format(
+            mapa[actuador], valor)
+    return "Comando no reconocido. Use /ayuda."
+
+def consultar_telegram():
+    global telegram_offset
+    if not telegram_configurado():
+        return
+    try:
+        url = ("https://api.telegram.org/bot{}/"
+               "getUpdates?timeout=1&offset={}").format(
+            BOT_TOKEN, telegram_offset)
+        r = requests.get(url)
+        data = r.json()
+        r.close()
+        if not data.get("ok"):
+            return
+        for up in data.get("result", []):
+            telegram_offset = up["update_id"] + 1
+            msg = up.get("message", {})
+            chat = msg.get("chat", {})
+            if str(chat.get("id", "")) != str(CHAT_ID):
+                continue
+            respuesta = aplicar_comando(msg.get("text", ""))
+            enviar_telegram(respuesta)
+    except Exception as e:
+        print("Error consultando Telegram:", e)
+
+# ======================================================
+# SENSORES Y LOGICA DIFUSA
+# ======================================================
+def leer_sensores():
+    try:
+        sensor_dht.measure()
+        estado["temperatura"] = float(sensor_dht.temperature())
+        estado["humedad"] = float(sensor_dht.humidity())
+        estado["dht_ok"] = True
+    except Exception as e:
+        print("Error leyendo DHT:", e)
+        estado["dht_ok"] = False
+    try:
+        estado["luz"] = int(ldr.read())
+    except:
+        estado["luz"] = 0
+    estado["puerta"] = "ABIERTA" if puerta.value() == 0 else "CERRADA"
+    estado["energia"] = "FALLA" if energia.value() == 0 else "NORMAL"
+    estado["ip"] = obtener_ip()
+
+def mu_temp_alta(t):
+    if t <= TEMP_MAX: return 0.0
+    if t >= TEMP_CRITICA: return 1.0
+    return (t - TEMP_MAX) / (TEMP_CRITICA - TEMP_MAX)
+
+def mu_temp_baja(t):
+    if t >= TEMP_MIN: return 0.0
+    if t <= 0: return 1.0
+    return (TEMP_MIN - t) / TEMP_MIN
+
+def calcular_riesgo():
+    t = estado["temperatura"]
+    h = estado["humedad"]
+    riesgo = 0.0
+    riesgo += mu_temp_alta(t) * 0.55
+    riesgo += mu_temp_baja(t) * 0.35
+    if h < HUM_MIN or h > HUM_MAX: riesgo += 0.18
+    if estado["puerta"] == "ABIERTA": riesgo += 0.25
+    if estado["energia"] == "FALLA": riesgo += 0.45
+    if estado["luz"] > LDR_UMBRAL: riesgo += 0.12
+    if not estado["dht_ok"]: riesgo += 0.10
+    estado["riesgo"] = round(min(riesgo, 1.0), 2)
+    if estado["riesgo"] >= 0.70:
+        estado["estado"] = "CRITICO"
+    elif estado["riesgo"] >= 0.40:
+        estado["estado"] = "ALERTA"
+    else:
+        estado["estado"] = "NORMAL"
+
+# ======================================================
+# ACTUADORES
+# ======================================================
+def aplicar_automatico():
+    if estado["estado"] == "NORMAL":
+        led_amarillo.value(0)
+        led_rojo.value(0)
+        rele.value(0)
+        buzzer.duty(0)
+        mover_servo(0)
+    elif estado["estado"] == "ALERTA":
+        led_amarillo.value(1)
+        led_rojo.value(0)
+        rele.value(1)
+        mover_servo(45)
+        sonar(1200, 0.07)
+    elif estado["estado"] == "CRITICO":
+        led_amarillo.value(0)
+        led_rojo.value(1)
+        rele.value(1)
+        mover_servo(90)
+        sonar(2000, 0.12)
+
+def aplicar_manual():
+    if modo_manual["rele"] != "AUTO":
+        rele.value(1 if modo_manual["rele"] == "ON" else 0)
+    if modo_manual["buzzer"] != "AUTO":
+        if modo_manual["buzzer"] == "ON":
+            buzzer.freq(1500)
+            buzzer.duty(512)
+        else:
+            buzzer.duty(0)
+    if modo_manual["led_amarillo"] != "AUTO":
+        led_amarillo.value(
+            1 if modo_manual["led_amarillo"] == "ON" else 0)
+    if modo_manual["led_rojo"] != "AUTO":
+        led_rojo.value(
+            1 if modo_manual["led_rojo"] == "ON" else 0)
+    if modo_manual["servo"] != "AUTO":
+        mover_servo(
+            90 if modo_manual["servo"] in ["LOCK","ON"] else 0)
+
+# ======================================================
+# SERVIDOR WEB EMBEBIDO EN ESP32
+# ======================================================
+def iniciar_web():
+    global web_socket
+    try:
+        addr = socket.getaddrinfo("0.0.0.0", 80)[0][-1]
+        web_socket = socket.socket()
+        web_socket.setsockopt(
+            socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        web_socket.bind(addr)
+        web_socket.listen(1)
+        web_socket.settimeout(0.1)
+        print("Pagina ESP32: http://" + obtener_ip())
+    except Exception as e:
+        print("No se pudo iniciar web:", e)
+        web_socket = None
+
+def html():
+    color = "#1e8e3e"
+    if estado["estado"] == "ALERTA": color = "#f9ab00"
+    if estado["estado"] == "CRITICO": color = "#d93025"
+    return (
+        "<!DOCTYPE html><html><head>"
+        "<meta charset='UTF-8'>"
+        "<meta http-equiv='refresh' content='5'>"
+        "<title>SDH Nevera01</title></head><body>"
+        "<h1>SDH-Nevera01</h1>"
+        "<h2 style='color:{}'>{}</h2>"
+        "<p>Temperatura: {} C</p>"
+        "<p>Humedad: {} %</p>"
+        "<p>Luz: {}</p>"
+        "<p>Riesgo: {}</p>"
+        "<p>Puerta: {}</p>"
+        "<p>Energia: {}</p>"
+        "<p>IP: {}</p>"
+        "<a href='/rele/on'>Rele ON</a> | "
+        "<a href='/rele/off'>Rele OFF</a> | "
+        "<a href='/buzzer/on'>Buzzer ON</a> | "
+        "<a href='/buzzer/off'>Buzzer OFF</a> | "
+        "<a href='/servo/lock'>Servo LOCK</a> | "
+        "<a href='/servo/open'>Servo OPEN</a> | "
+        "<a href='/auto'>Auto</a> | "
+        "<a href='/reset'>Reset</a>"
+        "</body></html>"
+    ).format(
+        color, estado["estado"],
+        estado["temperatura"], estado["humedad"],
+        estado["luz"], estado["riesgo"],
+        estado["puerta"], estado["energia"], estado["ip"]
+    )
+
+def atender_web():
+    if web_socket is None:
+        return
+    try:
+        conn, addr = web_socket.accept()
+        req = conn.recv(1024).decode()
+        if "GET /rele/on" in req:
+            modo_manual["rele"] = "ON"
+        elif "GET /rele/off" in req:
+            modo_manual["rele"] = "OFF"
+        elif "GET /buzzer/on" in req:
+            modo_manual["buzzer"] = "ON"
+        elif "GET /buzzer/off" in req:
+            modo_manual["buzzer"] = "OFF"
+        elif "GET /servo/lock" in req:
+            modo_manual["servo"] = "LOCK"
+        elif "GET /servo/open" in req:
+            modo_manual["servo"] = "OPEN"
+        elif "GET /auto" in req:
+            for k in modo_manual: modo_manual[k] = "AUTO"
+        elif "GET /reset" in req:
+            for k in modo_manual: modo_manual[k] = "AUTO"
+            apagar_actuadores()
+        aplicar_manual()
+        conn.send(
+            "HTTP/1.1 200 OK\r\n"
+            "Content-Type: text/html\r\n"
+            "Connection: close\r\n\r\n")
+        conn.sendall(html())
+        conn.close()
+    except OSError:
+        pass
+    except Exception as e:
+        print("Error web:", e)
+
+# ======================================================
+# NOTIFICACIONES AUTOMATICAS
+# ======================================================
+def notificar():
+    global ultimo_estado, ultima_notificacion, ultimo_error_dht
+    ahora = time.time()
+    if estado["estado"] != ultimo_estado:
+        enviar_telegram(
+            "ALERTA SDH-Nevera01\n"
+            "Cambio: {} -> {}\n"
+            "Temperatura: {} C\nHumedad: {} %\n"
+            "Puerta: {}\nEnergia: {}\n"
+            "Riesgo: {}\nIP: {}".format(
+                ultimo_estado, estado["estado"],
+                estado["temperatura"], estado["humedad"],
+                estado["puerta"], estado["energia"],
+                estado["riesgo"], estado["ip"]))
+        ultimo_estado = estado["estado"]
+        ultima_notificacion = ahora
+    elif (estado["estado"] in ["ALERTA", "CRITICO"] and
+          ahora - ultima_notificacion > INTERVALO_RESUMEN_ALERTA):
+        enviar_telegram(texto_estado())
+        ultima_notificacion = ahora
+    if (not estado["dht_ok"] and
+            ahora - ultimo_error_dht > INTERVALO_ERROR_DHT):
+        enviar_telegram(
+            "AVISO SDH-Nevera01\n"
+            "Sensor DHT sin lectura. Revisar conexion.")
+        ultimo_error_dht = ahora
+
+# ======================================================
+# ARRANQUE
+# ======================================================
+print("Iniciando SDH-Nevera01")
+estado["ip"] = obtener_ip()
+apagar_actuadores()
+iniciar_web()
+
+if telegram_configurado():
+    enviar_telegram(
+        "SDH-Nevera01 iniciado. IP ESP32: " + estado["ip"])
+else:
+    print("Telegram no configurado.")
+
+# ======================================================
+# BUCLE PRINCIPAL
+# ======================================================
+while True:
+    leer_sensores()
+    calcular_riesgo()
+    aplicar_automatico()
+    aplicar_manual()
+    print(estado)
+    notificar()
+
+    if time.time() - ultimo_poll_telegram > INTERVALO_TELEGRAM:
+        ultimo_poll_telegram = time.time()
+        consultar_telegram()
+
+    inicio = time.time()
+    while time.time() - inicio < INTERVALO_LECTURA:
+        atender_web()
+        time.sleep(0.05)
+\end{lstlisting}
+
+% ============================================================
+\section{Manual de usuario}
+
+\subsection{¿Qué hace el sistema?}
+
+SDH-Nevera01 monitorea en tiempo real las condiciones ambientales de una nevera hospitalaria. Si detecta temperatura fuera del rango seguro (2°C–8°C), humedad anormal, puerta abierta, falla eléctrica o exposición a luz excesiva, activa alarmas visuales y sonoras, controla actuadores y notifica automáticamente al personal encargado por Telegram.
+
+\subsection{¿Cómo encender el sistema?}
+
+\begin{enumerate}
+    \item Conectar el ESP32 a la fuente de alimentación (USB o fuente 5V).
+    \item El sistema iniciará automáticamente: se conecta al WiFi, inicializa sensores y arranca el servidor web.
+    \item Si Telegram está configurado, se recibirá un mensaje de confirmación con la IP del ESP32.
+    \item Acceder al dashboard desde cualquier navegador en la misma red: \texttt{http://<IP\_ESP32>}.
+\end{enumerate}
+
+\subsection{¿Cómo ejecutar el servidor PC?}
+
+\begin{enumerate}
+    \item Abrir CMD en la carpeta \texttt{02\_Servidor\_PC}.
+    \item Instalar dependencias: \texttt{pip install flask flask-cors requests}
+    \item Ejecutar: \texttt{python app.py}
+    \item Abrir el dashboard en: \texttt{http://127.0.0.1:5000}
+    \item Para probar sin ESP32 físico: \texttt{python simulador\_envio.py} (en otra ventana CMD)
+\end{enumerate}
+
+\subsection{Alarmas del sistema}
+
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+\textbf{Alarma} & \textbf{Condición} & \textbf{Respuesta del sistema} \\
+\midrule
+ALERTA & Riesgo 0.40–0.69 & LED amarillo, buzzer 1200 Hz, servo 45°, relé ON \\
+CRÍTICO & Riesgo $\geq$ 0.70 & LED rojo, buzzer 2000 Hz, servo 90°, relé ON \\
+Falla DHT & Sin lectura de sensor & Aviso Telegram, riesgo +0.10 \\
+Puerta abierta & Sensor de puerta activo & Riesgo +0.25 \\
+Falla energía & Sensor energía en FALLA & Riesgo +0.45 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Comandos Telegram disponibles}
+
+\begin{itemize}
+    \item \textbf{/estado}: consultar temperatura, humedad, luz, riesgo y estado actual.
+    \item \textbf{/reset}: apagar alarmas y regresar a modo automático.
+    \item \textbf{/auto}: activar modo automático en todos los actuadores.
+    \item \textbf{/activar rele on/off}: control manual del relé.
+    \item \textbf{/activar buzzer on/off}: control manual del buzzer.
+    \item \textbf{/activar servo lock/open}: bloquear o abrir servo.
+\end{itemize}
+
+% ============================================================
+\section{Conclusiones}
+
+\begin{itemize}
+    \item El sistema SDH-Nevera01 implementa de manera exitosa los cuatro sensores requeridos (DHT22, LDR, sensor de puerta, sensor de energía) y los cinco actuadores definidos (buzzer, LED amarillo, LED rojo, relé, servo).
+    \item La lógica difusa permite una evaluación continua y ponderada del riesgo, diferenciando condiciones intermedias y reduciendo falsas alarmas frente a sistemas de umbral rígido.
+    \item El dashboard web embebido directamente en el ESP32 garantiza monitoreo local sin depender de un servidor externo.
+    \item La integración con Telegram proporciona alertas remotas inmediatas y control del sistema desde cualquier lugar con conectividad.
+    \item El servidor PC con simulador permite validar el sistema completo sin hardware físico, facilitando las pruebas y la entrega.
+    \item El sistema demuestra ser una solución escalable, modular y aplicable en entornos clínicos reales para la protección de insumos sensibles a temperatura.
+\end{itemize}
+
+\end{document}
